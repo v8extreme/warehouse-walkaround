@@ -19,6 +19,12 @@
   <h1>Walk-around</h1>
   <p id="msg" class="msg" role="alert"></p>
   <p id="upl" class="upl" hidden></p>
+  <p id="space" class="space" role="alert" hidden></p>
+  <section id="resume" class="resume" hidden>
+    <p id="resume-msg"></p>
+    <button id="resume-go" class="big go">RESUME LAP</button>
+    <div class="row"><button id="resume-finish" class="small">FINISH &amp; SEND</button><button id="resume-drop" class="small">DISCARD</button></div>
+  </section>
   <button id="snap" class="big go huge">SNAP RECEIPT<small>part activity receipt</small></button>
   <details id="opt" class="opt">
     <summary>optional: order #</summary>
@@ -27,6 +33,14 @@
   </details>
   <div class="speed" role="group" aria-label="Seconds between shots">
     <button data-ms="1000">1s</button><button data-ms="1500" class="on">1.5s</button><button data-ms="2000">2s</button>
+  </div>
+
+  <div id="dconfirm" class="overlay" hidden role="dialog" aria-modal="true">
+    <div class="box">
+      <p class="q">Throw away this lap?</p>
+      <button id="dyes" class="big clear">YES</button>
+      <button id="dno" class="big plain">NO</button>
+    </div>
   </div>
 </main>
 
@@ -39,9 +53,11 @@
   <div class="hud">
     <div id="sides">4 sides + top</div>
     <div id="order-tag"></div>
+    <div id="cov" aria-hidden="true"><i id="covbar"></i></div>
     <div id="count">0</div>
     <div id="cue"></div>
     <div id="hint"></div>
+    <div id="warn" class="warn" hidden></div>
   </div>
   <button id="stop" class="big stop">STOP</button>
   <button id="shutter" class="shutter" aria-label="Take receipt photo" hidden></button>
@@ -76,6 +92,7 @@
 <canvas id="cap" hidden></canvas>
 <canvas id="ana" hidden></canvas>
 <script src="config.js"></script>
+<script src="store.js"></script>
 <script src="upload.js"></script>
 <script src="core.js"></script>
 <script src="app.js"></script>

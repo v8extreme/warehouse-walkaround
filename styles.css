@@ -61,3 +61,17 @@ h1 { margin:8px 0 4px; font-size:28px; letter-spacing:.5px; }
 #thumbs .th img { display:block; }
 #thumbs .th span { position:absolute; left:4px; top:4px; background:var(--amber); color:#111; font-size:14px; font-weight:800; padding:2px 6px; border-radius:6px; }
 .upl { margin:0; text-align:center; font-size:16px; color:#86efac; }
+
+/* v7: no-cap lap */
+.space { margin:0; text-align:center; font-size:20px; font-weight:700; color:#111; background:var(--amber); border-radius:14px; padding:10px 12px; }
+.resume { border:3px solid var(--amber); border-radius:20px; padding:14px; display:flex; flex-direction:column; gap:12px; background:#1a2038; }
+.resume p { margin:0; font-size:22px; font-weight:700; text-align:center; }
+.resume .big { min-height:96px; font-size:40px; }
+#cov { width:70%; max-width:420px; height:12px; margin:6px auto 0; border-radius:6px; background:rgba(255,255,255,.25); overflow:hidden; }
+#covbar { display:block; height:100%; width:0; background:var(--amber); transition:width .3s; }
+#covbar.full { background:#22c55e; }
+.warn { margin:8px 8px 0; font-size:22px; font-weight:800; color:#111; background:var(--amber); border-radius:12px; padding:8px 12px; text-shadow:none; }
+#thumbs .more { display:flex; align-items:center; justify-content:center; aspect-ratio:1; border-radius:8px; background:#1e293b; color:var(--mut); font-weight:800; font-size:18px; }
+#setup { overflow-y:auto; }
+.resume:not([hidden]) ~ .huge { min-height:26vh; font-size:50px; margin-top:0; }
+.resume:not([hidden]) ~ .huge small { font-size:18px; }
