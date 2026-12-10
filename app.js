@@ -52,6 +52,16 @@
   var savedMs = +ls('wa_ms'); if (savedMs >= 1000 && savedMs <= 2000) setSpeed(savedMs); else setSpeed(CFG.intervalMs);
   renderRecent();
 
+  // small auto-upload status line on the start screen
+  function refreshUpl() {
+    var u = window.WAUpload, n = document.getElementById('upl');
+    if (!u || !n) return;
+    if (!u.configured()) { n.hidden = true; return; }
+    u.queueCount().then(function (q) { n.hidden = false; n.textContent = 'Auto-upload on' + (q ? ' · ' + q + ' waiting' : ''); });
+  }
+  if (window.WAUpload) window.WAUpload.onFlushed = refreshUpl;
+  refreshUpl();
+
   var secureOk = window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
   if (!secureOk) { say(el.msg, 'Camera needs a secure (https) link.'); }
 
@@ -201,8 +211,17 @@
     el.clear.hidden = true; el.confirm.hidden = true; S.sent = false;
     show('review');
     if (!none) {
-      Promise.resolve().then(function () { return CFG.uploadStills(C.lapKey(S.order, S.stamp), S.receiptFile, S.files); })
-        .then(function (ok) { if (ok === true) say(el.revMsg, 'Sent ✓'); }).catch(function () {});
+      var auto = !!(window.WAUpload && window.WAUpload.configured()), key = C.lapKey(S.order, S.stamp);
+      S.uploadKey = key; var rf = S.receiptFile;
+      if (auto) say(el.revMsg, 'Uploading…');
+      Promise.resolve().then(function () {
+        return CFG.uploadStills(key, S.receiptFile, S.files, function (d, t) { if (S.receiptFile === rf && !S.sent) say(el.revMsg, 'Uploading ' + d + '/' + t + '…'); });
+      }).then(function (ok) {
+        if (S.receiptFile !== rf) return;
+        if (ok === true) { markSent('Uploaded ✓'); }
+        else if (auto && !S.sent) say(el.revMsg, 'Upload failed – saved to retry. Or SEND ALL.');
+        refreshUpl();
+      }).catch(function () {});
     }
   }
 
@@ -266,6 +285,8 @@
     S.urls.forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) {} }); S.urls = [];
     if (S.receiptUrl) { try { URL.revokeObjectURL(S.receiptUrl); } catch (e) {} }
     S.receiptUrl = ''; el.still.removeAttribute('src');
+    if (S.uploadKey && window.WAUpload) window.WAUpload.dropQueued(S.uploadKey, S.receiptFile).then(refreshUpl);  // he confirmed it was sent
+    S.uploadKey = '';
     S.receiptBlob = null; S.receiptFile = null; S.receiptStamp = ''; S.bundle = []; S.order = ''; S.mode = '';
     S.shots = []; S.files = []; S.log = []; S.stamp = ''; S.sent = false;
     el.thumbs.innerHTML = '';
