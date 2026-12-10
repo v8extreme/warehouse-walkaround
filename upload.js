@@ -39,9 +39,11 @@
   function tx(mode, fn) { return db().then(function (d) { return new Promise(function (res, rej) { var t = d.transaction('laps', mode), s = t.objectStore('laps'), out = fn(s); t.oncomplete = function () { res(out && out.result !== undefined ? out.result : out); }; t.onerror = function () { rej(t.error); }; }); }); }
   function qPut(item) { return tx('readwrite', function (s) { return s.put(item); }); }
   function qDel(id) { return tx('readwrite', function (s) { return s.delete(id); }); }
+  function qGet(id) { return tx('readonly', function (s) { return s.get(id); }).catch(function () { return null; }); }
   function qAll() { return tx('readonly', function (s) { return s.getAll(); }); }
   function qCount() { return tx('readonly', function (s) { return s.count(); }).catch(function () { return 0; }); }
 
+  var busy = {};
   /* ---- transport ---- */
   var FATAL = { 400: 1, 401: 1, 403: 1, 409: 1, 413: 1, 415: 1 };
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
@@ -53,8 +55,9 @@
         method: 'PUT', headers: { 'X-Upload-Key': s.key, 'Content-Type': type }, body: body
       }).then(function (r) {
         if (r.ok) return true;
-        if (FATAL[r.status] || tries >= 3) { var er = new Error('HTTP ' + r.status); er.status = r.status; throw er; }
-        return sleep(1000 * tries).then(go);
+        var max = r.status === 429 ? 6 : 3;                    // 429 = "slow down": wait longer, try more
+        if (FATAL[r.status] || tries >= max) { var er = new Error('HTTP ' + r.status); er.status = r.status; throw er; }
+        return sleep((r.status === 429 ? 3000 : 1000) * tries).then(go);
       }, function (e) { if (tries >= 3) throw e; return sleep(1000 * tries).then(go); });
     }
     return go();
@@ -64,36 +67,80 @@
     var m = /^receipt_(\d{4}-\d{2}-\d{2}_\d{4})\.jpg$/.exec(receiptName || '');
     return 'LAP-' + (m ? m[1] : 'x');
   }
+
+  // A lap's files as {names[], get(i) -> Promise<File>}. Normal laps carry their Files; long laps ("lazy")
+  // are read one photo at a time from the phone's lap storage (WAStore), so nothing big sits in memory
+  // and the queue never holds a second copy of the photos.
+  function sourceOf(item) {
+    if (!item.lazy) {
+      var all = (item.receipt ? [item.receipt] : []).concat(item.files || []);
+      return Promise.resolve({ names: all.map(function (f) { return f.name; }), receiptName: item.receipt ? item.receipt.name : null, get: function (i) { return Promise.resolve(all[i]); } });
+    }
+    var St = window.WAStore; if (!St) return Promise.reject(new Error('no store'));
+    return St.getLap(item.lazy.lapId).then(function (rec) {
+      if (!rec) { var e = new Error('gone'); e.gone = true; throw e; }
+      var names = [rec.receiptName].concat(item.lazy.items.map(function (x) { return x.name; }));
+      return { names: names, receiptName: rec.receiptName, get: function (i) {
+        if (i === 0) return Promise.resolve(new File([rec.receipt], rec.receiptName, { type: 'image/jpeg' }));
+        var it = item.lazy.items[i - 1];
+        return St.getShot(item.lazy.lapId, it.n).then(function (b) { if (!b) throw new Error('missing photo ' + it.name); return new File([b], it.name, { type: 'image/jpeg' }); });
+      } };
+    });
+  }
+
   // upload one lap: receipt first, stills, then done.json (marks the lap complete for the box)
   function sendLap(item, onProgress) {
     var s = settings(); if (!s.url || !s.key) return Promise.reject(new Error('not configured'));
-    var all = (item.receipt ? [item.receipt] : []).concat(item.files), i = 0;
-    var base = remoteIdFor(item.group, item.receipt && item.receipt.name), rid = item.rid || base;
-    function next() {
-      if (i >= all.length) {
-        var done = { lap_id: rid, group: item.id, receipt: item.receipt ? item.receipt.name : null,
-                     files: all.map(function (f) { return f.name; }), count: all.length, sent_at: new Date(item.queuedAt || Date.now()).toISOString() };
-        return putOne(s, rid, 'done.json', JSON.stringify(done), 'application/json').catch(bump);
+    return sourceOf(item).then(function (src) {
+      var i = 0, base = remoteIdFor(item.group, src.receiptName), rid = item.rid || base, total = src.names.length;
+      item.done = item.done || {};
+      var sinceSave = 0;
+      function save() { return item.lazy ? qPut(item).catch(function () {}) : Promise.resolve(); }
+      function next() {
+        while (i < total && item.done[src.names[i]]) i++;          // already on the server (resumed upload)
+        if (i >= total) {
+          var done = { lap_id: rid, group: item.group, receipt: src.receiptName, files: src.names, count: total, sent_at: new Date(item.queuedAt || Date.now()).toISOString() };
+          return putOne(s, rid, 'done.json', JSON.stringify(done), 'application/json').catch(bump);
+        }
+        var k = i;
+        return src.get(k).then(function (f) {
+          return putOne(s, rid, src.names[k], f, 'image/jpeg');
+        }).then(function () {
+          item.done[src.names[k]] = 1; i = k + 1; if (onProgress) onProgress(Object.keys(item.done).length, total);
+          return (++sinceSave % 5 === 0 ? save() : null);
+        }).then(next, bump);
       }
-      var f = all[i];
-      return putOne(s, rid, f.name, f, 'image/jpeg').then(function () { i++; if (onProgress) onProgress(i, all.length); return next(); }, bump);
-    }
-    // 409 = another lap already used this minute's id -> move this lap to LAP-<ts>-2, -3 ... and start over
-    function bump(e) {
-      var n = rid === base ? 1 : +rid.slice(base.length + 1);
-      if (e && e.status === 409 && n < 9) { rid = item.rid = base + '-' + (n + 1); i = 0; return next(); }
-      throw e;
-    }
-    return next();
+      // 409 = another lap already used this minute's id -> move this lap to LAP-<ts>-2, -3 ... and start over
+      function bump(e) {
+        var n = rid === base ? 1 : +rid.slice(base.length + 1);
+        if (e && e.status === 409 && n < 9) { rid = item.rid = base + '-' + (n + 1); i = 0; item.done = {}; return next(); }
+        throw e;
+      }
+      return next().then(function () { return save(); });
+    });
   }
 
   // queue id: unique per lap even when two laps share a minute / order #
   function qid(groupKey, receiptFile) { return groupKey + '|' + (receiptFile && receiptFile.lastModified || 0); }
-  function uploadStills(groupKey, receiptFile, files, onProgress) {
+  function finished(item) {
+    return qDel(item.id).catch(function () {}).then(function () {
+      if (item.lazy && window.WAStore) return window.WAStore.markSent(item.lazy.lapId).catch(function () {});
+    });
+  }
+  // meta (optional): {lapId, items:[{n,name}]} for a long lap kept in phone storage; `files` are then only used for the count.
+  function uploadStills(groupKey, receiptFile, files, onProgress, meta) {
     if (!configured()) return Promise.resolve(false);
-    var item = { id: qid(groupKey, receiptFile), group: groupKey, receipt: receiptFile || null, files: files || [], queuedAt: Date.now() };
-    return sendLap(item, onProgress).then(function () { return qDel(item.id).catch(function () {}).then(function () { return true; }); },
-      function () { return qPut(item).catch(function () {}).then(function () { return false; }); });
+    var item = meta && meta.lapId
+      ? { id: 'lap|' + meta.lapId, group: groupKey, lazy: { lapId: meta.lapId, items: meta.items }, done: {}, queuedAt: Date.now() }
+      : { id: qid(groupKey, receiptFile), group: groupKey, receipt: receiptFile || null, files: files || [], queuedAt: Date.now() };
+    if (busy[item.id]) return Promise.resolve(false);
+    busy[item.id] = 1;
+    // long lap: queue first (keeping any progress an earlier try saved), so a crash mid-upload resumes where it stopped
+    var pre = item.lazy ? qGet(item.id).then(function (old) { if (old) { item.done = old.done || {}; if (old.rid) item.rid = old.rid; } return qPut(item).catch(function () {}); }) : Promise.resolve();
+    return pre.then(function () { return sendLap(item, onProgress); }).then(function () { return finished(item).then(function () { return true; }); },
+      function (e) { if (e && e.gone) return qDel(item.id).catch(function () {}).then(function () { return false; });
+                     return qPut(item).catch(function () {}).then(function () { return false; }); })
+      .then(function (r) { delete busy[item.id]; return r; }, function (e) { delete busy[item.id]; throw e; });
   }
 
   var flushing = false;
@@ -102,7 +149,13 @@
     flushing = true; var sent = 0;
     return qAll().then(function (items) {
       return items.reduce(function (p, it) {
-        return p.then(function () { return sendLap(it).then(function () { sent++; return qDel(it.id); }, function () { return qPut(it).catch(function () {}); }); });
+        return p.then(function () {
+          if (busy[it.id]) return null;
+          busy[it.id] = 1;
+          return sendLap(it).then(function () { sent++; return finished(it); },
+            function (e) { return (e && e.gone) ? qDel(it.id).catch(function () {}) : qPut(it).catch(function () {}); })
+            .then(function () { delete busy[it.id]; }, function () { delete busy[it.id]; });
+        });
       }, Promise.resolve());
     }).catch(function () {}).then(function () { flushing = false; if (sent && window.WAUpload.onFlushed) window.WAUpload.onFlushed(sent); return sent; });
   }
@@ -110,5 +163,6 @@
   setTimeout(flushQueue, 3000);
 
   window.WAUpload = { configured: configured, uploadStills: uploadStills, flushQueue: flushQueue, queueCount: qCount,
-                      dropQueued: function (groupKey, receiptFile) { return qDel(qid(groupKey, receiptFile)).catch(function () {}); }, remoteIdFor: remoteIdFor, onFlushed: null };
+                      dropQueued: function (groupKey, receiptFile) { return qDel(qid(groupKey, receiptFile)).catch(function () {}); },
+                      dropQueuedLap: function (lapId) { return qDel('lap|' + lapId).catch(function () {}); }, remoteIdFor: remoteIdFor, onFlushed: null };
 })();
