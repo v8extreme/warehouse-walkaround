@@ -210,6 +210,8 @@
 
   el.send.onclick = function () {
     if (!S.bundle.length) return;
+    var total = S.bundle.reduce(function (t, f) { return t + f.size; }, 0);
+    if (S.bundle.length > CFG.shareMaxFiles || total > CFG.shareMaxBytes) { shareZipOrDownload(); return; }
     var data = { files: S.bundle, title: S.order + ' walk-around' };
     var can = false; try { can = navigator.canShare && navigator.canShare(data); } catch (e) {}
     if (can && navigator.share) {
@@ -221,17 +223,37 @@
   };
   el.zip.onclick = function () { saveZip(); };
 
-  function saveZip() {
+  function buildZip() {
     return Promise.all(S.bundle.map(function (f) { return f.arrayBuffer().then(function (b) { return { name: f.name, data: new Uint8Array(b) }; }); }))
       .then(function (entries) {
-        var blob = C.makeZip(entries, new Date()), name = C.zipFileName(S.order, S.stamp);
-        var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
-        document.body.appendChild(a); a.click();
-        setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
-        markSent('Saved ' + name);
-        S.lastZip = { name: name, size: blob.size };
+        return { blob: C.makeZip(entries, new Date()), name: C.zipFileName(S.order, S.stamp) };
       });
   }
+
+  // Big bundle (>10 files or > ~45 MB): share ONE zip (receipt first inside). Download if zip sharing
+  // isn't supported or fails. A user cancel does nothing.
+  function shareZipOrDownload() {
+    return buildZip().then(function (z) {
+      var zipFile = new File([z.blob], z.name, { type: 'application/zip' });
+      var data = { files: [zipFile], title: z.name };
+      var can = false; try { can = navigator.share && navigator.canShare && navigator.canShare(data); } catch (e) {}
+      if (!can) return downloadZip(z);
+      return navigator.share(data).then(function () { markSent('Shared ' + z.name + ' ✓'); }).catch(function (e) {
+        if (e && e.name === 'AbortError') return;
+        return downloadZip(z);
+      });
+    });
+  }
+
+  function downloadZip(z) {
+    var a = document.createElement('a'); a.href = URL.createObjectURL(z.blob); a.download = z.name;
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+    markSent('Saved ' + z.name);
+    S.lastZip = { name: z.name, size: z.blob.size };
+  }
+
+  function saveZip() { return buildZip().then(downloadZip); }
 
   /* ---------- after send: offer to clear this lap (never automatic) ---------- */
   // Only frees the page's own copies in memory. Files already shared/downloaded to the

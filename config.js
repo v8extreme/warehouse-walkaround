@@ -30,6 +30,8 @@ window.WA_CONFIG = {
   strongAt: 20,       // second cue
   cap: 25,            // auto-stop
   jpegQuality: 0.85,
+  shareMaxFiles: 10,          // SEND ALL: more files than this -> share one ZIP instead
+  shareMaxBytes: 45 * 1024 * 1024, // ...or more total bytes than this (Android share cap is 50 MiB)
   receiptJpegQuality: 0.92,  // higher quality for readable receipt text
   idealWidth: 3264, idealHeight: 2448,  // ~8 MP; raise for more detail (bigger files)
   analysisWidth: 192  // px width of the small copy used for blur/duplicate checks
