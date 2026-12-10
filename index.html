@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Walk-around</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0b1020">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- 1. SETUP -->
+<main id="setup" class="screen">
+  <h1>Walk-around</h1>
+  <input id="order" type="text" inputmode="text" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="JB-35742" aria-label="Order">
+  <div id="recent" class="chips"></div>
+  <p id="msg" class="msg" role="alert"></p>
+  <button id="start" class="big go">START</button>
+  <div class="speed" role="group" aria-label="Seconds between shots">
+    <button data-ms="1000">1s</button><button data-ms="1500" class="on">1.5s</button><button data-ms="2000">2s</button>
+  </div>
+</main>
+
+<!-- 2. RUNNING -->
+<section id="run" class="screen" hidden>
+  <video id="video" playsinline muted autoplay></video>
+  <div id="flash"></div>
+  <div class="hud">
+    <div id="order-tag"></div>
+    <div id="count">0</div>
+    <div id="cue"></div>
+    <div id="hint"></div>
+  </div>
+  <button id="stop" class="big stop">STOP</button>
+</section>
+
+<!-- 3. REVIEW -->
+<section id="review" class="screen" hidden>
+  <div class="rev-top"><span id="rev-count">0</span><span id="rev-order"></span></div>
+  <div id="thumbs"></div>
+  <p id="rev-msg" class="msg"></p>
+  <button id="send" class="big go">SEND ALL</button>
+  <div class="row">
+    <button id="zip" class="small">ZIP</button>
+    <button id="again" class="small">NEW LAP</button>
+  </div>
+  <button id="clear" class="big clear" hidden>SENT? CLEAR THIS LAP</button>
+
+  <!-- in-page confirm -->
+  <div id="confirm" class="overlay" hidden role="dialog" aria-modal="true">
+    <div class="box">
+      <p class="q">Clear this lap?</p>
+      <button id="yes" class="big clear">YES</button>
+      <button id="no" class="big plain">NO</button>
+    </div>
+  </div>
+</section>
+
+<canvas id="cap" hidden></canvas>
+<canvas id="ana" hidden></canvas>
+<script src="config.js"></script>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
