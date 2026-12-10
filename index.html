@@ -14,13 +14,16 @@
 </head>
 <body>
 
-<!-- 1. SETUP -->
+<!-- 1. START -->
 <main id="setup" class="screen">
   <h1>Walk-around</h1>
-  <input id="order" type="text" inputmode="text" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="JB-35742" aria-label="Order">
-  <div id="recent" class="chips"></div>
   <p id="msg" class="msg" role="alert"></p>
-  <button id="start" class="big go">START</button>
+  <button id="snap" class="big go huge">SNAP RECEIPT<small>part activity receipt</small></button>
+  <details id="opt" class="opt">
+    <summary>optional: order #</summary>
+    <input id="order" type="text" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="JB-35742" aria-label="Order (optional)">
+    <div id="recent" class="chips"></div>
+  </details>
   <div class="speed" role="group" aria-label="Seconds between shots">
     <button data-ms="1000">1s</button><button data-ms="1500" class="on">1.5s</button><button data-ms="2000">2s</button>
   </div>
@@ -30,13 +33,21 @@
 <section id="run" class="screen" hidden>
   <video id="video" playsinline muted autoplay></video>
   <div id="flash"></div>
+  <img id="still" alt="" hidden>
+  <div id="receipt-tag" hidden>RECEIPT</div>
   <div class="hud">
+    <div id="sides">4 sides + top</div>
     <div id="order-tag"></div>
     <div id="count">0</div>
     <div id="cue"></div>
     <div id="hint"></div>
   </div>
   <button id="stop" class="big stop">STOP</button>
+  <button id="shutter" class="shutter" aria-label="Take receipt photo" hidden></button>
+  <div id="receipt-actions" class="bottom-row" hidden>
+    <button id="retake" class="big plain">RETAKE</button>
+    <button id="next" class="big go">NEXT</button>
+  </div>
 </section>
 
 <!-- 3. REVIEW -->

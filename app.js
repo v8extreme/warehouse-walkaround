@@ -5,13 +5,13 @@
   var $ = function (id) { return document.getElementById(id); };
   var el = {
     setup: $('setup'), run: $('run'), review: $('review'), order: $('order'), recent: $('recent'), msg: $('msg'),
-    start: $('start'), video: $('video'), flash: $('flash'), tag: $('order-tag'), count: $('count'), cue: $('cue'),
+    snap: $('snap'), still: $('still'), receiptTag: $('receipt-tag'), sides: $('sides'), shutter: $('shutter'), receiptActions: $('receipt-actions'), retake: $('retake'), next: $('next'), video: $('video'), flash: $('flash'), tag: $('order-tag'), count: $('count'), cue: $('cue'),
     hint: $('hint'), stop: $('stop'), revCount: $('rev-count'), revOrder: $('rev-order'), thumbs: $('thumbs'),
     revMsg: $('rev-msg'), send: $('send'), zip: $('zip'), again: $('again'), clear: $('clear'), confirm: $('confirm'), yes: $('yes'), no: $('no'), cap: $('cap'), ana: $('ana')
   };
 
   var S = { running: false, order: '', stamp: '', shots: [], files: [], filter: null, stream: null, timer: null,
-            intervalMs: CFG.intervalMs, wakeLock: null, audio: null, skipped: { blur: 0, dup: 0 }, log: [], urls: [] };
+            intervalMs: CFG.intervalMs, wakeLock: null, audio: null, skipped: { blur: 0, dup: 0 }, log: [], urls: [], mode: '', receiptBlob: null, receiptStamp: '', receiptFile: null, receiptUrl: '', bundle: [] };
 
   /* ---------- helpers ---------- */
   function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} return null; }
@@ -65,35 +65,79 @@
   function dropWake() { try { if (S.wakeLock) S.wakeLock.release(); } catch (e) {} S.wakeLock = null; }
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && S.running && !S.wakeLock) getWake(); });
 
-  /* ---------- start ---------- */
-  el.start.onclick = function () {
-    var o = C.normalizeOrder(el.order.value); el.order.value = o;
-    if (!C.validOrder(o)) { say(el.msg, 'Type it like JB-35742'); vibrate(80); el.order.focus(); return; }
-    if (!secureOk) { say(el.msg, 'Camera needs a secure (https) link.'); return; }
-    try { var AC = window.AudioContext || window.webkitAudioContext; if (AC) { S.audio = S.audio || new AC(); S.audio.resume(); } } catch (e) {}
-    say(el.msg, 'Starting camera…'); el.start.disabled = true;
-    navigator.mediaDevices.getUserMedia({
+  /* ---------- camera ---------- */
+  function cameraError(err) {
+    var n = err && err.name;
+    say(el.msg, n === 'NotAllowedError' || n === 'SecurityError' ? 'Camera blocked. Tap the lock icon → Allow camera.' :
+                n === 'NotFoundError' || n === 'OverconstrainedError' ? 'No camera found.' :
+                n === 'NotReadableError' ? 'Camera busy. Close other apps.' : 'Camera error: ' + (n || 'unknown'));
+  }
+  function openCamera() {
+    return navigator.mediaDevices.getUserMedia({
       video: { facingMode: { ideal: 'environment' }, width: { ideal: CFG.idealWidth }, height: { ideal: CFG.idealHeight } },
       audio: false
-    }).then(function (stream) {
-      el.start.disabled = false; say(el.msg, '');
-      begin(o, stream);
-    }).catch(function (err) {
-      el.start.disabled = false;
-      var n = err && err.name;
-      say(el.msg, n === 'NotAllowedError' || n === 'SecurityError' ? 'Camera blocked. Tap the lock icon → Allow camera.' :
-                  n === 'NotFoundError' || n === 'OverconstrainedError' ? 'No camera found.' :
-                  n === 'NotReadableError' ? 'Camera busy. Close other apps.' : 'Camera error: ' + (n || 'unknown'));
     });
+  }
+  function unlockAudio() { try { var AC = window.AudioContext || window.webkitAudioContext; if (AC) { S.audio = S.audio || new AC(); S.audio.resume(); } } catch (e) {} }
+
+  /* ---------- step 1: SNAP RECEIPT ---------- */
+  el.snap.onclick = function () {
+    if (!secureOk) { say(el.msg, 'Camera needs a secure (https) link.'); return; }
+    unlockAudio();
+    say(el.msg, 'Starting camera…'); el.snap.disabled = true;
+    openCamera().then(function (stream) {
+      el.snap.disabled = false; say(el.msg, '');
+      S.stream = stream; S.mode = 'receipt';
+      el.video.srcObject = stream; el.video.play && el.video.play().catch(function () {});
+      setRunUI('receipt-live'); show('run');
+    }).catch(function (err) { el.snap.disabled = false; cameraError(err); });
+  };
+
+  // run-screen layouts: 'receipt-live' | 'receipt-review' | 'lap'
+  function setRunUI(m) {
+    var lap = m === 'lap';
+    el.shutter.hidden = m !== 'receipt-live';
+    el.receiptActions.hidden = m !== 'receipt-review';
+    el.still.hidden = m !== 'receipt-review';
+    el.video.style.visibility = m === 'receipt-review' ? 'hidden' : '';
+    el.receiptTag.hidden = lap;
+    el.stop.hidden = !lap;
+    document.querySelector('.hud').hidden = !lap;
+  }
+
+  el.shutter.onclick = function () {
+    var v = el.video, vw = v.videoWidth, vh = v.videoHeight;
+    if (v.readyState < 2 || !vw) return;
+    var cc = el.cap; cc.width = vw; cc.height = vh;
+    cc.getContext('2d').drawImage(v, 0, 0, vw, vh);
+    cc.toBlob(function (blob) {
+      if (!blob || S.mode !== 'receipt') return;
+      S.receiptBlob = blob; S.receiptStamp = C.nyStamp(new Date());
+      if (S.receiptUrl) URL.revokeObjectURL(S.receiptUrl);
+      S.receiptUrl = URL.createObjectURL(blob); el.still.src = S.receiptUrl;
+      vibrate(60); setRunUI('receipt-review');
+    }, 'image/jpeg', CFG.receiptJpegQuality || 0.92);
+  };
+  el.retake.onclick = function () {
+    S.receiptBlob = null;
+    if (S.receiptUrl) { URL.revokeObjectURL(S.receiptUrl); S.receiptUrl = ''; }
+    el.still.removeAttribute('src');
+    setRunUI('receipt-live');
+  };
+  el.next.onclick = function () {
+    if (!S.receiptBlob || !S.stream) return;
+    begin(C.normalizeOrder(el.order.value), S.stream);   // same camera keeps running
   };
 
   function begin(order, stream) {
-    remember(order); renderRecent();
-    S.order = order; S.stream = stream; S.shots = []; S.files = []; S.log = []; S.skipped = { blur: 0, dup: 0 };
+    if (C.validOrder(order)) remember(order);
+    renderRecent();
+    S.order = C.validOrder(order) ? order : ''; S.stream = stream; S.mode = 'lap'; setRunUI('lap'); S.shots = []; S.files = []; S.log = []; S.skipped = { blur: 0, dup: 0 };
+    S.receiptFile = new File([S.receiptBlob], C.receiptFileName(S.receiptStamp), { type: 'image/jpeg' });
     S.filter = new C.FrameFilter(); S.running = true; S.cued15 = S.cued20 = false;
     S.stamp = C.nyStamp(new Date());
     el.video.srcObject = stream; el.video.play && el.video.play().catch(function () {});
-    say(el.tag, order); say(el.count, '0'); el.cue.className = ''; say(el.cue, ''); say(el.hint, '');
+    say(el.tag, C.lapKey(S.order, S.stamp)); say(el.count, '0'); el.cue.className = ''; say(el.cue, ''); say(el.hint, '');
     show('run'); getWake();
     S.nextAt = performance.now() + 800; schedule();
   }
@@ -139,18 +183,25 @@
     S.running = false; clearTimeout(S.timer);
     try { S.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
     el.video.srcObject = null; dropWake();
-    S.files = S.shots.map(function (b, i) { return new File([b], C.fileName(S.order, S.stamp, i + 1), { type: 'image/jpeg', lastModified: Date.now() }); });
+    S.files = S.shots.map(function (b, i) { return new File([b], C.lapFileName(S.order, S.stamp, i + 1), { type: 'image/jpeg', lastModified: Date.now() }); });
+    S.bundle = (S.receiptFile ? [S.receiptFile] : []).concat(S.files);   // receipt first
     S.urls.forEach(function (u) { URL.revokeObjectURL(u); }); S.urls = [];
     el.thumbs.innerHTML = '';
-    S.files.forEach(function (f) { var u = URL.createObjectURL(f); S.urls.push(u); var im = new Image(); im.src = u; im.alt = f.name; el.thumbs.appendChild(im); });
-    say(el.revCount, String(S.files.length)); say(el.revOrder, S.order);
-    var none = !S.files.length;
+    S.bundle.forEach(function (f, i) {
+      var u = URL.createObjectURL(f); S.urls.push(u);
+      var d = document.createElement('div'); d.className = 'th';
+      var im = new Image(); im.src = u; im.alt = f.name; d.appendChild(im);
+      if (i === 0 && S.receiptFile) { var t = document.createElement('span'); t.textContent = 'RECEIPT'; d.appendChild(t); }
+      el.thumbs.appendChild(d);
+    });
+    say(el.revCount, String(S.files.length)); say(el.revOrder, C.lapKey(S.order, S.stamp));
+    var none = !S.bundle.length;
     el.send.hidden = none; el.zip.hidden = none;
-    say(el.revMsg, none ? 'No sharp shots. Try again.' : '');
+    say(el.revMsg, !S.files.length ? 'No sharp lap shots.' : '');
     el.clear.hidden = true; el.confirm.hidden = true; S.sent = false;
     show('review');
     if (!none) {
-      Promise.resolve().then(function () { return CFG.uploadStills(S.order, S.files); })
+      Promise.resolve().then(function () { return CFG.uploadStills(C.lapKey(S.order, S.stamp), S.receiptFile, S.files); })
         .then(function (ok) { if (ok === true) say(el.revMsg, 'Sent ✓'); }).catch(function () {});
     }
   }
@@ -158,8 +209,8 @@
   el.again.onclick = function () { show('setup'); say(el.msg, ''); };
 
   el.send.onclick = function () {
-    if (!S.files.length) return;
-    var data = { files: S.files, title: S.order + ' walk-around' };
+    if (!S.bundle.length) return;
+    var data = { files: S.bundle, title: S.order + ' walk-around' };
     var can = false; try { can = navigator.canShare && navigator.canShare(data); } catch (e) {}
     if (can && navigator.share) {
       navigator.share(data).then(function () { markSent('Shared ✓'); }).catch(function (e) {
@@ -171,9 +222,9 @@
   el.zip.onclick = function () { saveZip(); };
 
   function saveZip() {
-    return Promise.all(S.files.map(function (f) { return f.arrayBuffer().then(function (b) { return { name: f.name, data: new Uint8Array(b) }; }); }))
+    return Promise.all(S.bundle.map(function (f) { return f.arrayBuffer().then(function (b) { return { name: f.name, data: new Uint8Array(b) }; }); }))
       .then(function (entries) {
-        var blob = C.makeZip(entries, new Date()), name = S.order + '_' + S.stamp + '_walk.zip';
+        var blob = C.makeZip(entries, new Date()), name = C.zipFileName(S.order, S.stamp);
         var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
         document.body.appendChild(a); a.click();
         setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
@@ -191,6 +242,9 @@
   el.yes.onclick = function () {
     el.confirm.hidden = true;
     S.urls.forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) {} }); S.urls = [];
+    if (S.receiptUrl) { try { URL.revokeObjectURL(S.receiptUrl); } catch (e) {} }
+    S.receiptUrl = ''; el.still.removeAttribute('src');
+    S.receiptBlob = null; S.receiptFile = null; S.receiptStamp = ''; S.bundle = []; S.order = ''; S.mode = '';
     S.shots = []; S.files = []; S.log = []; S.stamp = ''; S.sent = false;
     el.thumbs.innerHTML = '';
     el.clear.hidden = true; say(el.revMsg, ''); say(el.revCount, '0'); say(el.revOrder, '');

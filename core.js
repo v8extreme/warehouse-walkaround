@@ -24,6 +24,11 @@
   }
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
   function fileName(order, stamp, n) { return order + '_' + stamp + '_walk_' + pad2(n) + '.jpg'; }
+  // v4 naming: optional order -> <ORDER>; otherwise temporary lap id LAP-<stamp>
+  function lapKey(order, stamp) { return (order || '').trim() ? order.trim() : 'LAP-' + stamp; }
+  function lapFileName(order, stamp, n) { return lapKey(order, stamp) + '_walk_' + pad2(n) + '.jpg'; }
+  function receiptFileName(stamp) { return 'receipt_' + stamp + '.jpg'; }
+  function zipFileName(order, stamp) { return lapKey(order, stamp) + '.zip'; }
 
   /* ---------- image analysis (grayscale arrays) ---------- */
   // RGBA ImageData.data -> Uint8Array gray
@@ -157,7 +162,7 @@
   }
 
   root.WACore = {
-    normalizeOrder: normalizeOrder, validOrder: validOrder, nyStamp: nyStamp, fileName: fileName,
+    normalizeOrder: normalizeOrder, validOrder: validOrder, nyStamp: nyStamp, fileName: fileName, lapKey: lapKey, lapFileName: lapFileName, receiptFileName: receiptFileName, zipFileName: zipFileName,
     toGray: toGray, laplacianVariance: laplacianVariance, resizeGray: resizeGray, dHash: dHash,
     hamming: hamming, tiny: tiny, meanAbsDiff: meanAbsDiff, FrameFilter: FrameFilter,
     crc32: crc32, makeZip: makeZip
